@@ -1,4 +1,5 @@
 const cloudinary = require("cloudinary").v2;
+const streamifier = require("streamifier");
 
 cloudinary.config({
   cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
@@ -6,27 +7,35 @@ cloudinary.config({
   api_secret: process.env.CLOUDINARY_API_SECRET,
 });
 
-const uploadToCloudinary = async (file, resourceType = "raw") => {
-  try {
-    const result = await cloudinary.uploader.upload(file.path, {
-      resource_type: resourceType,
-      folder: "studygeni/materials",
-      use_filename: true,
-      unique_filename: true,
-    });
+const uploadToCloudinary = (buffer, filename, resourceType = "raw") => {
+  return new Promise((resolve, reject) => {
+    const uploadStream = cloudinary.uploader.upload_stream(
+      {
+        resource_type: resourceType,
+        folder: "studygeni/materials",
+        public_id: filename.split(".")[0], // use file name as base ID
+        use_filename: true,
+        unique_filename: true,
+      },
+      (error, result) => {
+        if (error) {
+          console.error("Cloudinary upload error:", error);
+          reject(new Error("Failed to upload file to Cloudinary"));
+        } else {
+          resolve({
+            url: result.secure_url,
+            publicId: result.public_id,
+            fileName: result.original_filename,
+          });
+        }
+      }
+    );
 
-    return {
-      url: result.secure_url,
-      publicId: result.public_id,
-      fileName: result.original_filename,
-    };
-  } catch (error) {
-    console.error("Cloudinary upload error:", error);
-    throw new Error("Failed to upload file to Cloudinary");
-  }
+    streamifier.createReadStream(buffer).pipe(uploadStream);
+  });
 };
 
-const deleteFromCloudinary = async publicId => {
+const deleteFromCloudinary = async (publicId) => {
   try {
     await cloudinary.uploader.destroy(publicId, { resource_type: "raw" });
   } catch (error) {
